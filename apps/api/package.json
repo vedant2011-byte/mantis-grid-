@@ -1,0 +1,16 @@
+{
+  "name": "@grid/api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.ts",
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/cors": "^10.0.1",
+    "@fastify/rate-limit": "^10.2.1",
+    "@grid/core": "*",
+    "@grid/shared": "*",
+    "fastify": "^5.2.0",
+    "zod": "^3.24.1"
+  }
+}

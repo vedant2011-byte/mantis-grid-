@@ -1,0 +1,145 @@
+# Task ledger
+
+Durable record of the completion pass. Update it when work changes state, so a
+later session can resume without re-auditing the repository.
+
+Legend: **DONE** implemented and verified · **PARTIAL** implemented, some path
+unverified · **BLOCKED** needs a credential, service or authorization · **OPEN**
+not started.
+
+Last updated: 28 November 2026, after the final execution pass (section 9).
+
+## Verification commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run typecheck` | all five TypeScript projects |
+| `npx vitest run` | engine unit tests + API integration tests (SQLite) |
+| `TEST_DATABASE_URL=… npx vitest run apps/api/test` | the same integration suite against PostgreSQL, reset by replaying the migrations |
+| `npm run build` | typecheck + production web build |
+| `npm run db:validate:pg` | PostgreSQL schema validates |
+| `npm run db:status:pg` | migration state on the configured PostgreSQL database |
+| `npm run verify:api -- <email> <password>` | live smoke test of the API |
+| `npm run verify:flows -- <apiUrl>` | import/export, campaigns, invitations, verification, reset, credits |
+| `npm run verify:browser` | real Chromium pointer drag + responsive checks (needs Playwright installed) |
+
+## 1. Repository audit
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 1.1 | Inventory every route, package, migration, script and doc | DONE | 5 workspaces, ~11.5k LOC application code, 20 UI routes, 90 HTTP endpoints |
+| 1.2 | Read `docs/QA_REPORT.md`, `docs/KNOWN_LIMITATIONS.md` and the other docs | DONE | Findings folded into this ledger |
+| 1.3 | Git status / history | BLOCKED | The workspace is not a Git repository (`fatal: not a git repository`); nothing was committed or pushed |
+| 1.4 | Identify dead controls, stubs, mocks | DONE | No stub providers found; every integration is gated and labelled. Two real defects found (see 4.1, 4.2) |
+
+## 2. Product completion
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 2.1 | Auth: register, login, logout, session expiry, password reset, email verification | DONE | Reset + verification tokens stored hashed; mail delivery needs `RESEND_API_KEY` |
+| 2.2 | Workspaces, roles, invitations, member management | DONE | Roles enforced by `requireOrg`; owner cannot be removed |
+| 2.3 | Contact management: create, edit, delete | DONE | `POST/PATCH/DELETE /api/contacts`, UI dialog on `/contacts`; manual entries are `SYNTAX_VALID`, never `VERIFIED` |
+| 2.4 | Lead table pagination | DONE | Server-side `page`/`pageSize` with real totals; controls on `/leads` |
+| 2.5 | Bulk lead operations (stage, tag, owner, delete) | DONE | `POST /api/leads/bulk`, workspace-scoped, writes activity per lead |
+| 2.6 | Campaign scheduling | DONE | `POST /api/campaigns/:id/schedule` + `unschedule`, worker launches due campaigns; refused without a provider |
+| 2.7 | Every visible control performs its action | DONE | Campaign launch/test/schedule are refused with the reason when no provider exists (by design); pipeline drag-and-drop verified with a real pointer drag (`scripts/browser-check.mjs`) |
+| 2.8 | Loading / empty / error / permission states | DONE | Verified on the routes exercised in `docs/QA_REPORT.md` |
+
+## 3. Discovery, intelligence and AI
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 3.1 | Real providers with timeouts, retries, partial responses | DONE | Overpass + Photon fallback; body deadline and total budget |
+| 3.2 | Geographic bounds and server-side enforcement | DONE | Radius filter with 1.25× tolerance; worldwide fallback rows rejected |
+| 3.3 | Duplicate handling without merging branches | DONE | Domain/phone/fuzzy-name+distance; distinct coordinates stay separate |
+| 3.4 | UNKNOWN vs verified missing | DONE | Photon rows stay `UNKNOWN` and are excluded from "no website" filters |
+| 3.5 | Website analysis with SSRF protection | DONE | Protocol, private-range and redirect checks in `packages/core/src/website.ts` |
+| 3.6 | Explainable 0–100 scoring with weights | DONE | Stored components, reasoning, weights version |
+| 3.7 | Gemini provider abstraction | BLOCKED | Full client wired and gated on `GEMINI_API_KEY`; deterministic fallbacks labelled |
+| 3.8 | Assistant grounded in authorized backend tools | DONE | Intent router answers credits, leads, campaigns, score, pitch from the database |
+
+## 4. Defects found and fixed in this pass
+
+| # | Defect | Fix |
+| --- | --- | --- |
+| 4.1 | `GET /api/contacts?q=` overwrote the workspace `OR` filter with the search `OR`, so a contact another workspace added to a shared business could be returned | Tenant scope moved to an `AND` clause; covered by an integration test |
+| 4.2 | No way to create, edit or remove a contact, change stages in bulk, page the lead table or schedule a campaign | Implemented (2.3–2.6) |
+| 4.3 | PostgreSQL support required hand-editing the schema, which would drift from the SQLite schema | `scripts/prepare-postgres.mjs` derives it; `db:validate:pg` validates it; initial migration generated |
+
+## 5. Database and backend
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 5.1 | PostgreSQL schema + migration | DONE | Generated `schema.postgres.prisma` and `migrations/20261128000000_init_postgres/migration.sql` (974 lines of DDL) |
+| 5.2 | Migration executed against a real PostgreSQL server | DONE | PostgreSQL 16.4 staging cluster on 127.0.0.1:5432: `migrate deploy` applied the initial migration, seed wrote 4 plans, 43 tables / 102 indexes; see 9.1 |
+| 5.3 | Transactions, constraints, indexes | DONE | Serializable credit transactions; unique keys on sessions, results, ledger idempotency |
+| 5.4 | Validation, consistent errors, pagination, rate limits | DONE | Zod + error handler + pagination + global 400/min and 20/min on discovery runs |
+| 5.5 | Durable queue, retries, lease recovery, worker monitoring | DONE | `Job` table with lease expiry re-queue; admin job view |
+| 5.6 | Structured logging | DONE | Fastify JSON logs; `LOG_LEVEL` |
+| 5.7 | Backups and recovery instructions | DONE | `docs/DATABASE.md` |
+
+## 6. Payments, admin and multi-tenancy
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 6.1 | Credit ledger, atomic debits, refunds, idempotency | DONE | Integration-tested: replay charges once, cannot go below zero |
+| 6.2 | Razorpay checkout, signature verification, webhooks | BLOCKED | Code complete; needs keys. Forged payloads rejected (tested) |
+| 6.3 | Admin console: users, orgs, jobs, flags, plans, audit | DONE | 12 admin endpoints, all `getAdmin`-guarded |
+| 6.4 | Tenant isolation / IDOR tests | DONE | Automated for leads, bulk ops, contacts, campaigns |
+
+## 7. Tests
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 7.1 | Engine unit tests | DONE | 14 tests (parser, plan, scoring, dedupe) |
+| 7.2 | API integration tests | DONE | 18 tests on the real Fastify app and a throwaway SQLite database |
+| 7.3 | Live smoke test script | DONE | `node scripts/verify-api.mjs` — 14 checks |
+| 7.4 | Browser end-to-end suite | DONE | `scripts/browser-check.mjs` (Playwright): real pointer drag, 7 routes at tablet/phone widths, console-error check — 21/21 |
+| 7.5 | Provider sandbox tests | BLOCKED | No provider credentials |
+
+## 8. Deployment and documentation
+
+| # | Task | State | Notes |
+| --- | --- | --- | --- |
+| 8.1 | `docs/PRODUCTION_READINESS.md` | DONE | Go-live checklist with verified/unverified split |
+| 8.2 | `docs/DATABASE.md` | DONE | Schema map, migrations, backups, restore |
+| 8.3 | `docs/INTEGRATIONS.md` | DONE | Every provider, env vars, verification steps |
+| 8.4 | Update README, deployment, known limitations, QA report | DONE | |
+| 8.5 | Actually deploy | BLOCKED | No hosting account, credentials or domain were provided, and deployment requires explicit authorization |
+
+## 9. Final execution pass
+
+Everything below was executed, not planned. Each row names the tool or script that
+evidence comes from.
+
+| # | Task | State | Evidence |
+| --- | --- | --- | --- |
+| 9.1 | Real PostgreSQL staging server | DONE | PostgreSQL 16.4 initialised from the official binaries on 127.0.0.1:5432; databases `mantis_staging` (application) and `mantis_test` (suite) |
+| 9.2 | Migrations executed | DONE | `prisma migrate deploy` → `20261128000000_init_postgres` applied; 43 tables, 102 indexes, `_prisma_migrations.finished_at` set |
+| 9.3 | Prisma client generated + seed on PostgreSQL | DONE | `db:generate` (postgresql provider) and `db:seed` → 4 plans + feature flags |
+| 9.4 | Auth, orgs, leads, contacts, campaigns, credits on PostgreSQL | DONE | Integration suite 18/18 with `TEST_DATABASE_URL`; `verify-api.mjs` 13/13; `verify-flows.mjs` 41/41 |
+| 9.5 | PostgreSQL compatibility issues fixed | DONE | Import validation errors returned 500 → `ImportError` map to 422; suite global setup could not target PostgreSQL → `TEST_DATABASE_URL` support |
+| 9.6 | Integration suite can replay the migrations | DONE | `apps/api/test/global-setup.ts` uses `migrate reset` on PostgreSQL |
+| 9.7 | Worker executes real jobs on PostgreSQL | DONE | `SEARCH_RUN` (Overpass/Photon, 30 results, 50.9s) and `CAMPAIGN_SEND_BATCH` both `SUCCEEDED` |
+| 9.8 | Scheduled campaign runs end-to-end | DONE | API schedule → `SCHEDULED` → worker maintenance → batch → recipient `SKIPPED` (manual channel) → `COMPLETED` |
+| 9.9 | Pipeline drag-and-drop with real pointer input | DONE | `scripts/browser-check.mjs`: press/move/release in Chromium, stage persisted, `STAGE_CHANGED` activity written |
+| 9.10 | CSV import and CSV/XLSX export | DONE | `verify-flows.mjs`: 3 rows imported, bad row reported, formula-injection neutralised, XLSX is a valid ZIP |
+| 9.11 | Invitations, email verification, password reset | DONE | `verify-flows.mjs`: invite → join workspace → role change → removal; token single-use; reset invalidates sessions |
+| 9.12 | Mobile and tablet layouts | DONE | 7 routes at 820×1180 and 390×844 with no page-level horizontal overflow |
+| 9.13 | Git repository + initial commit | DONE | `git init`, secret scan, `.gitignore` review, initial commit; no remote configured |
+| 9.14 | Provider integrations configured and verified | BLOCKED | No credentials exist in this environment: `GEMINI_API_KEY`, `RESEND_API_KEY`, `RAZORPAY_*`, `GOOGLE_MAPS_API_KEY`, `WHATSAPP_*`, `SENTRY_DSN` are all unset |
+| 9.15 | Production deployment | BLOCKED | No hosting account, domain or authorisation. The API and worker are long-running Node processes; the platform available here cannot host them |
+| 9.16 | Hosted PostgreSQL (TLS, pooling, backups) | BLOCKED | Only a self-hosted local cluster was available |
+
+## Next actions when access exists
+
+1. **Providers.** Set `GEMINI_API_KEY`, `RESEND_API_KEY` + `RESEND_WEBHOOK_SECRET`,
+   `RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET` + `RAZORPAY_WEBHOOK_SECRET`,
+   `GOOGLE_MAPS_API_KEY`, `SENTRY_DSN`, then run `npm run verify:flows` and one
+   real campaign send, one real test-mode checkout and one captured webhook.
+2. **Hosting.** Provide a Node host that can run `start:api` and `start:worker`
+   plus managed PostgreSQL, then follow `docs/PRODUCTION_READINESS.md`.
+3. **GitHub.** Add a remote (`git remote add origin …`) and push the initial
+   commit — the repository is local-only by design until a remote is authorised.
+4. **Browser suite.** `npm i -D playwright && npx playwright install chromium`
+   before `npm run verify:browser` on a fresh machine.

@@ -1,0 +1,46 @@
+{
+  "name": "mantis-grid",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Mantis Grid - AI-powered B2B sales intelligence and lead discovery platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "setup": "npm run db:generate && npm run db:push && npm run db:seed",
+    "db:generate": "prisma generate --schema packages/core/prisma/schema.prisma",
+    "db:push": "prisma db push --schema packages/core/prisma/schema.prisma --skip-generate",
+    "db:seed": "tsx packages/core/prisma/seed.ts",
+    "db:prepare:postgres": "node scripts/prepare-postgres.mjs",
+    "db:validate:pg": "node scripts/pg-validate.mjs",
+    "db:generate:pg": "npm run db:prepare:postgres && prisma generate --schema packages/core/prisma/schema.postgres.prisma",
+    "db:deploy:pg": "npm run db:prepare:postgres && prisma migrate deploy --schema packages/core/prisma/schema.postgres.prisma",
+    "db:push:pg": "npm run db:prepare:postgres && prisma db push --schema packages/core/prisma/schema.postgres.prisma --skip-generate",
+    "db:status:pg": "npm run db:prepare:postgres && prisma migrate status --schema packages/core/prisma/schema.postgres.prisma",
+    "dev": "concurrently -n api,web,worker -c blue,green,yellow \"npm:dev:api\" \"npm:dev:web\" \"npm:dev:worker\"",
+    "dev:api": "tsx watch apps/api/src/server.ts",
+    "dev:web": "npm --workspace @grid/web run dev",
+    "dev:worker": "tsx watch apps/worker/src/index.ts",
+    "start:api": "tsx apps/api/src/server.ts",
+    "start:worker": "tsx apps/worker/src/index.ts",
+    "build": "npm run typecheck && npm --workspace @grid/web run build",
+    "typecheck": "tsc -p packages/shared/tsconfig.json && tsc -p packages/core/tsconfig.json && tsc -p apps/api/tsconfig.json && tsc -p apps/worker/tsconfig.json && tsc -p apps/web/tsconfig.json",
+    "test": "vitest run",
+    "test:api": "vitest run apps/api/test",
+    "verify:api": "node scripts/verify-api.mjs",
+    "verify:flows": "node scripts/verify-flows.mjs",
+    "verify:browser": "node scripts/browser-check.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.0",
+    "prisma": "^6.1.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
