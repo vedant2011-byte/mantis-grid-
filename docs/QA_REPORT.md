@@ -244,3 +244,47 @@ with the UTC form.
 
 Provider success paths (no credentials), hosted PostgreSQL features (TLS,
 pooling, provider backups), load/soak, and deployment (no target).
+
+## Fourth pass — independent re-verification (28 November 2026)
+
+Everything in sections 1–3 was re-run from scratch rather than assumed, on the
+same machine (Node 24.18.1, PostgreSQL 16.4, Chromium 131) with the development
+API and worker restarted from source.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npm run typecheck` | exit 0 |
+| Unit + integration (SQLite) | `npx vitest run` | 32/32 |
+| Integration (PostgreSQL) | `TEST_DATABASE_URL=… npx vitest run apps/api/test` | 18/18 |
+| PostgreSQL objects | `psql` on `mantis_staging` | 43 tables, migration `20261128000000_init_postgres` finished, 4 plans |
+| Data flows | `node scripts/verify-flows.mjs` | 41/41 |
+| Browser | `node scripts/browser-check.mjs` | 21/21 |
+| Security | `node scripts/verify-security.mjs` (new) | 23/23 |
+
+### Defect found and fixed in this pass
+
+No API response carried a `nosniff` or framing header. `apps/api/src/app.ts` now
+sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and
+`Permissions-Policy` in an `onSend` hook for every response (including errors),
+and adds `Strict-Transport-Security` when `NODE_ENV=production`. The header is
+asserted by the new security script, so a regression fails a check.
+
+### Two probe bugs worth recording (not application defects)
+
+An early version of the security probe reported a cross-tenant campaign failure
+and an unverified credit balance: the payload used `leadIds` instead of
+`savedLeadIds` with a one-character name, and the balance is returned at the top
+level of `/api/credits`. Both were corrected in the script; the application
+refused the requests correctly (`400 INVALID_LEADS`, unchanged balance).
+
+### Operational note
+
+`prisma generate` fails with `EPERM` on Windows while the API or worker holds the
+query-engine DLL. Stop those processes before regenerating, otherwise the client
+can be left on the previous schema provider — after the PostgreSQL suite here the
+client was regenerated cleanly and the dev stack restarted on SQLite with
+`/api/health` reporting `database: up`.
+
+The browser script must run from the directory where Playwright is installed
+(`/tmp/e2e` in this environment), because Node resolves the bare `playwright`
+import from the script's own location and ignores `NODE_PATH`.

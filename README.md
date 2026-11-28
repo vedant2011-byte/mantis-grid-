@@ -39,6 +39,7 @@ npm run db:status:pg       # migration state on PostgreSQL
 npm run verify:api -- you@example.com 'your-password'   # live API smoke test
 npm run verify:flows -- http://127.0.0.1:8787            # import/export, campaigns, invites, reset
 npm run verify:browser     # real Chromium drag + responsive checks (needs Playwright)
+npm run verify:security    # auth walls, CSRF, tenant isolation, payment forgery, headers
 npx tsx scripts/promote-admin.ts you@example.com        # grant platform admin locally
 ```
 

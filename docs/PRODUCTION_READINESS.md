@@ -39,6 +39,8 @@ machine, on a real PostgreSQL server, and what remains before serving customers.
 | Responsive layout | No page-level horizontal overflow on 7 routes at 820×1180 and 390×844 |
 | No console errors | Clean console across the walkthrough |
 | No secrets in the client bundle | Production build contains no key material |
+| Live security probe | `npm run verify:security` → 23/23: anonymous 401s, cross-origin 403, admin 403, cross-tenant 404, forged payment/webhook rejection, `.env` not served |
+| Response hardening | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` on every API response (HSTS in production) |
 
 ## Not verified (blocking a responsible launch)
 

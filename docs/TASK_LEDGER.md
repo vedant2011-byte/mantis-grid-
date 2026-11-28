@@ -7,7 +7,7 @@ Legend: **DONE** implemented and verified · **PARTIAL** implemented, some path
 unverified · **BLOCKED** needs a credential, service or authorization · **OPEN**
 not started.
 
-Last updated: 28 November 2026, after the final execution pass (section 9).
+Last updated: 28 November 2026, after the independent re-verification pass (section 10).
 
 ## Verification commands
 
@@ -22,6 +22,7 @@ Last updated: 28 November 2026, after the final execution pass (section 9).
 | `npm run verify:api -- <email> <password>` | live smoke test of the API |
 | `npm run verify:flows -- <apiUrl>` | import/export, campaigns, invitations, verification, reset, credits |
 | `npm run verify:browser` | real Chromium pointer drag + responsive checks (needs Playwright installed) |
+| `npm run verify:security` | live auth walls, CSRF, tenant isolation, payment forgery, headers |
 
 ## 1. Repository audit
 
@@ -130,6 +131,28 @@ evidence comes from.
 | 9.14 | Provider integrations configured and verified | BLOCKED | No credentials exist in this environment: `GEMINI_API_KEY`, `RESEND_API_KEY`, `RAZORPAY_*`, `GOOGLE_MAPS_API_KEY`, `WHATSAPP_*`, `SENTRY_DSN` are all unset |
 | 9.15 | Production deployment | BLOCKED | No hosting account, domain or authorisation. The API and worker are long-running Node processes; the platform available here cannot host them |
 | 9.16 | Hosted PostgreSQL (TLS, pooling, backups) | BLOCKED | Only a self-hosted local cluster was available |
+
+## 10. Independent re-verification and launch pass
+
+Every number below came from re-running the command on this machine rather than
+being carried over from section 9.
+
+| # | Task | State | Evidence |
+| --- | --- | --- | --- |
+| 10.1 | Backup before changes | DONE | `git bundle create` plus copies of `.env` and `uploads/` in the OS temp folder |
+| 10.2 | Workspace typecheck | DONE | `npm run typecheck` → exit 0 |
+| 10.3 | Automated suite (SQLite) | DONE | `npx vitest run` → 32/32 (14 engine, 18 API) |
+| 10.4 | Integration suite (PostgreSQL 16.4) | DONE | 18/18 with `TEST_DATABASE_URL`; migrations replayed by `migrate reset` |
+| 10.5 | PostgreSQL objects | DONE | 43 tables, `20261128000000_init_postgres` recorded, 4 plans |
+| 10.6 | Data-flow suite | DONE | `verify-flows.mjs` → 41/41 |
+| 10.7 | Browser suite | DONE | `browser-check.mjs` → 21/21 (pointer drag, 7 routes × 2 widths, no console errors) |
+| 10.8 | Live security probe (new) | DONE | `scripts/verify-security.mjs` → 23/23 |
+| 10.9 | Security defect: no response hardening | FIXED | `apps/api/src/app.ts` sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` on every response, HSTS in production; asserted by 10.8 |
+| 10.10 | Browser script cannot resolve Playwright from the repo | KNOWN | Node resolves the bare import from the script's own directory; run it from the Playwright install. `NODE_PATH` has no effect |
+| 10.11 | Prisma client restored after PostgreSQL testing | DONE | Stop API/worker first (Windows `EPERM` on the query-engine DLL), regenerate, restart; `/api/health` `database: up` |
+| 10.12 | GitHub remote and push | BLOCKED | No remote is configured and `gh auth status` reports the stored token invalid. Needs the repository URL and a fresh `gh auth login` |
+| 10.13 | Production deployment (API, worker, web) | BLOCKED | No hosting account, domain or credentials, and the service catalog offers no host that runs a Node API plus a background worker plus managed PostgreSQL |
+| 10.14 | Provider success paths | BLOCKED | `GEMINI_API_KEY`, `RESEND_API_KEY`, `RAZORPAY_*`, `GOOGLE_MAPS_API_KEY`, `WHATSAPP_*`, `SENTRY_DSN` are all unset |
 
 ## Next actions when access exists
 

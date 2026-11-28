@@ -30,7 +30,8 @@
     "test:api": "vitest run apps/api/test",
     "verify:api": "node scripts/verify-api.mjs",
     "verify:flows": "node scripts/verify-flows.mjs",
-    "verify:browser": "node scripts/browser-check.mjs"
+    "verify:browser": "node scripts/browser-check.mjs",
+    "verify:security": "node scripts/verify-security.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

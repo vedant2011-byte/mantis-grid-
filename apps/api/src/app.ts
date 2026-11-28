@@ -59,6 +59,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (req.url.startsWith('/api')) assertSameOrigin(req);
   });
 
+  // Baseline response hardening. Applied to every response, including errors.
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (env.isProduction) reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    return payload;
+  });
+
   app.setErrorHandler((error, req, reply) => {
     if (error instanceof ApiError) {
       return reply.code(error.statusCode).send({ error: { message: error.message, code: error.code, details: error.details ?? null } });

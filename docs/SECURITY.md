@@ -37,6 +37,14 @@
 - Unsubscribe links are signed with an HMAC over workspace and address.
 - Without a provider key nothing is sent; messages are written to the local outbox and marked `NOT_CONFIGURED` rather than `SENT`.
 
+## Response headers
+
+Every API response — including errors — carries `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and
+`Permissions-Policy: camera=(), microphone=(), geolocation=()`. Production adds
+`Strict-Transport-Security`. They are set once in `apps/api/src/app.ts` (`onSend`)
+and asserted by `npm run verify:security`.
+
 ## Secrets
 
 - Secrets live only in `.env` (gitignored) or the platform's secret store; the browser bundle contains none.
