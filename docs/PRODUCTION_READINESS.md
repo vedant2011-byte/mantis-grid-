@@ -96,6 +96,10 @@ without it nothing is queued or sent.
 | Database | managed PostgreSQL | run `npm run db:deploy:pg` then `npm run db:seed` |
 | Uploads | shared volume or object storage | campaign outbox, imports |
 
+All four processes can also run on one always-on VM (Caddy + API + worker +
+PostgreSQL), which is what the ₹0 target does; the split above applies to managed
+platforms.
+
 ## Go-live checklist
 
 1. **Database.** Provision PostgreSQL, run migrations and the seed, then confirm
@@ -157,6 +161,15 @@ None of it has been applied: no Render or Vercel account is connected, and the
 smallest always-on stack costs about $20/month (API $7 + worker $7 + database $6)
 because Render has no free background worker and its free PostgreSQL expires after
 30 days. That spend needs explicit approval.
+
+There is also a **₹0 option**: one Oracle Cloud Always Free Ampere VM (2 OCPU,
+12 GB) running Caddy, the API, the worker and PostgreSQL 16 as systemd services.
+No code changes are needed, because the SPA is served from the same origin as
+`/api`. `docs/DEPLOYMENT.md` documents it step by step along with the free tiers
+that were rejected (Render, Koyeb, Railway, Fly, Neon, Supabase, Vercel Hobby,
+Cloudflare Workers, Actions cron) and why. Its residual risks — idle reclamation,
+you own the OS, one box with no redundancy — are recorded there rather than
+hidden.
 
 ## Verdict
 

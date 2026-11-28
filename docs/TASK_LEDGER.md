@@ -175,14 +175,40 @@ being carried over from section 9.
 | 11.12 | Nothing paid created | DONE | No Render or Vercel resource exists; `render.yaml` is a Blueprint file that has never been applied. Spend to date: ₹0 |
 | 11.13 | Provider integrations | BLOCKED (unchanged) | Gemini, Resend, Razorpay, Google Places, WhatsApp and Sentry all report `NOT_CONFIGURED`; no credentials were invented and no success path is claimed |
 
+## 12. ₹0 deployment investigation
+
+Researched 28 November 2026 against each provider's own pricing and docs. No
+account was created, nothing was deployed and nothing was charged.
+
+| # | Task | State | Finding |
+| --- | --- | --- | --- |
+| 12.1 | Render free tier | REJECTED | Free covers web services, static sites and Postgres only. Background workers and cron jobs have no free instance type, free web services spin down after 15 minutes idle, and free Postgres is deleted 44 days after creation |
+| 12.2 | Koyeb free tier | REJECTED | One 512 MB / 0.1 vCPU web service that scales to zero after 1 hour; documentation states there are no workers or volumes on free, and sign-up requires a $29 pre-authorisation hold |
+| 12.3 | Railway free tier | REJECTED | $1 of usage a month. Services sleep after 5–10 minutes of outbound inactivity (a polling worker would stay awake), but $1 is roughly one 100 MB process-month, which cannot carry an API, a worker and a database |
+| 12.4 | Fly.io Free plan | REJECTED | $5 of monthly usage behind a card; the cheapest always-on machine is ~$2.19/month and Managed Postgres Developer ~$4, so a working stack exceeds the credit and bills the difference |
+| 12.5 | Neon free Postgres | REJECTED for an always-on worker | 1 GB storage and 100 CU-hours/project/month, never expires. At the 0.25 CU minimum that is 400 hours of being awake, so the constant `WORKER_POLL_MS` polling needs ~186 CU-hours for a 744-hour month and the compute is suspended around day 16–17 |
+| 12.6 | Supabase free Postgres | REJECTED | Projects pause after a week of low activity, which would stop job pickup with no error |
+| 12.7 | Vercel Hobby | REJECTED for a commercial product | Section 4 of Vercel's terms restricts Hobby to personal, non-commercial use; all commercial usage requires Pro |
+| 12.8 | Cloudflare Workers / Pages | PARTIAL | Static assets are free and unlimited and commercial use is allowed, but the Workers free CPU budget is 10 ms per request, so Fastify plus Prisma cannot run there without a rewrite |
+| 12.9 | GitHub Actions cron as a worker host | FALLBACK ONLY | Free for public repositories with a 5-minute minimum interval, but runs are delayed at peak, workflows are disabled after 60 days of repository inactivity, and the worker has no bounded drain mode |
+| 12.10 | Oracle Cloud Always Free | **ACCEPTED** | Ampere A1 **2 OCPU + 12 GB** (halved from 4/24 on 15 June 2026), 200 GB block storage, 10 TB egress, no expiry, commercial use allowed, card and phone for verification only |
+| 12.11 | Does the worker run reliably there? | YES | It is a systemd service with `Restart=always` on an always-on host, so the 30-second `maintenance()` timer and the `runLoop()` claim loop never stop. `requeueStaleJobs()` (10-minute lease) recovers jobs after a reboot and claims are atomic, so a restart cannot double-send |
+| 12.12 | Sleep, expiry, storage, bandwidth, execution limits | DONE | No sleep and no execution cap on the VM; 200 GB disk covers PostgreSQL and `uploads/`; 10 TB egress; the binding limits are the 2 OCPU / 12 GB total and the 7-day idle-reclamation heuristic |
+| 12.13 | Architecture unchanged | YES | No application code or configuration was modified. The client already calls the relative `/api` path with `credentials: 'include'` and Fastify already sets `trustProxy: true`, so one origin behind Caddy keeps the cookie first-party and the CSRF origin check satisfied |
+| 12.14 | Docs updated with verified instructions | DONE | `docs/DEPLOYMENT.md` now leads with the ₹0 target: account and shape, firewall, Node 22 and PostgreSQL 16, `.env`, two systemd units, the Caddyfile, verification commands, backups and residual risks |
+| 12.15 | Providers | UNCHANGED | All six integrations remain `NOT_CONFIGURED`; no credentials were created or requested |
+| 12.16 | Spend and accounts | NONE | No account exists on any provider named above, and no command in the new section was executed against a remote host |
+
 ## Next actions when access exists
 
 1. **Providers.** Set `GEMINI_API_KEY`, `RESEND_API_KEY` + `RESEND_WEBHOOK_SECRET`,
    `RAZORPAY_KEY_ID` + `RAZORPAY_KEY_SECRET` + `RAZORPAY_WEBHOOK_SECRET`,
    `GOOGLE_MAPS_API_KEY`, `SENTRY_DSN`, then run `npm run verify:flows` and one
    real campaign send, one real test-mode checkout and one captured webhook.
-2. **Hosting.** Provide a Node host that can run `start:api` and `start:worker`
-   plus managed PostgreSQL, then follow `docs/PRODUCTION_READINESS.md`.
+2. **Hosting.** Either create the Oracle Cloud Always Free VM in
+   `docs/DEPLOYMENT.md` (₹0, no code changes, worker always on) or approve the
+   ~$20/month Render stack; then run the go-live checklist in
+   `docs/PRODUCTION_READINESS.md`.
 3. **GitHub.** Done: `origin` is `https://github.com/vedant2011-byte/mantis-grid-.git`
    and `master` is pushed (section 11).
 4. **Browser suite.** `npm i -D playwright && npx playwright install chromium`
