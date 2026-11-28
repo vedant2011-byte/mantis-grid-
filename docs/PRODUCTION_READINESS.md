@@ -142,6 +142,20 @@ without it nothing is queued or sent.
 4. Credit and payment rows are never deleted on rollback; fix discrepancies with
    an `ADJUSTMENT` entry through the admin console so the audit trail survives.
 
+## Deployment artifacts prepared (not applied)
+
+`render.yaml` describes the three backend resources (API web service, background
+worker, PostgreSQL 16) with the PostgreSQL client generated at build time, a
+`/api/health` probe and Render-generated `SESSION_SECRET`. `docs/DEPLOYMENT.md`
+now records the exact Render and Vercel settings, the one-off migration/seed/admin
+commands, the mandatory `/api/*` rewrite on Vercel (the client calls a relative
+path) and the verification commands to run against the public URLs.
+
+None of it has been applied: no Render or Vercel account is connected, and the
+smallest always-on stack costs about $20/month (API $7 + worker $7 + database $6)
+because Render has no free background worker and its free PostgreSQL expires after
+30 days. That spend needs explicit approval.
+
 ## Verdict
 
 The application is **feature-complete for the workflows it advertises**, it runs

@@ -92,3 +92,106 @@ node scripts/verify-api.mjs you@example.com '***'   # 14 live checks
 ```
 
 Then walk one real workflow in the browser (register → discovery → save a lead → add a contact → campaign draft). Provider-dependent steps need their keys; see `docs/INTEGRATIONS.md`.
+
+## Render: API, worker and PostgreSQL
+
+`render.yaml` in the repository root is a Blueprint for the three backend
+resources. Create them with **Render Dashboard → New → Blueprint → select the
+repository**.
+
+| Resource | Type | Plan used in the blueprint |
+| --- | --- | --- |
+| `mantis-db` | PostgreSQL 16, 256 MB | `basic-256mb` (~$6/month) |
+| `mantis-api` | Web service, `npm ci --include=dev && npm run db:generate:pg` then `node node_modules/tsx/dist/cli.mjs apps/api/src/server.ts` | `starter` ($7/month) |
+| `mantis-worker` | Background worker, same build, `node node_modules/tsx/dist/cli.mjs apps/worker/src/index.ts` | `starter` ($7/month) |
+
+Two facts decide the plan rather than a preference:
+
+- **Background workers have no free tier on Render.** A free *web* service also
+  spins down after 15 minutes idle, which stops the worker's job loop.
+- **Free Render PostgreSQL expires 30 days after creation**, has no backups and
+  no managed connection pooling, so it cannot hold customer data.
+
+The blueprint generates `SESSION_SECRET` and sets `NODE_ENV=production`,
+`COOKIE_SECURE`, `DEV_EXPOSE_TOKENS=false` and `BILLING_DEV_MODE=false`. `APP_URL`,
+`WEB_ORIGIN` and `API_URL` are `sync: false`: set them after the Vercel URL exists,
+then redeploy.
+
+**The build must generate the PostgreSQL client.** The repository's default Prisma
+schema is SQLite for local development, so the build command runs
+`npm run db:generate:pg`. Without it the deployed API starts against a SQLite URL
+that does not exist.
+
+After the first deploy, run these once in the API service shell:
+
+```bash
+node node_modules/prisma/build/index.js migrate deploy --schema packages/core/prisma/schema.postgres.prisma
+npx tsx packages/core/prisma/seed.ts          # 4 plans + feature flags, no customer data
+npx tsx scripts/promote-admin.ts you@example.com
+```
+
+Then verify:
+
+```bash
+curl -s https://<api-host>/api/health          # status ok, database up
+node scripts/verify-api.mjs you@example.com '<password>'
+node scripts/verify-flows.mjs https://<api-host>
+node scripts/verify-security.mjs you@example.com '<password>' https://<api-host>
+```
+
+Register the provider webhooks against the public API host when keys exist:
+`https://<api-host>/api/webhooks/resend` and `/api/webhooks/razorpay`.
+
+Uploads and the email outbox are written to local disk, which is ephemeral on
+Render: attach a persistent disk to the API service, or accept that the outbox is
+diagnostic only (the authoritative delivery state is in the database).
+
+## Vercel: web frontend
+
+Import the same repository and configure exactly this:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | repository root (the monorepo root, not `apps/web`) |
+| Framework preset | Vite |
+| Install command | `npm ci --include=dev` |
+| Build command | `npm run build --workspace @grid/web` |
+| Output directory | `apps/web/dist` |
+| Production branch | `master` |
+
+No frontend environment variable contains a secret. The client calls the API at
+the relative path `/api`, so the browser must reach the API **on the same origin**
+as the page — otherwise every request hits Vercel and 404s, and a cross-site cookie
+would also be blocked as third-party. Add the proxy rewrite in
+`vercel.json` at the repository root, replacing the host with the Render URL:
+
+```json
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://mantis-api.onrender.com/api/:path*" }
+  ]
+}
+```
+
+Because the rewrite is transparent to the browser, the session cookie stays
+first-party and `WEB_ORIGIN`/`APP_URL` must be the Vercel production URL. Then:
+
+1. Deploy a preview, open it, and confirm `https://<preview>/api/health` returns
+   `status: ok` (this proves the rewrite reaches the API).
+2. Sign up, sign in, reload a deep link such as `/pipeline` (SPA fallback), and
+   confirm the session survives the reload.
+3. Promote to production and set `APP_URL`, `WEB_ORIGIN` and `API_URL` on Render
+   to the production URLs, then redeploy the API.
+
+## Cost summary at the smallest always-on size
+
+| Item | Monthly |
+| --- | --- |
+| Render API web service (Starter) | $7 |
+| Render background worker (Starter) | $7 |
+| Render PostgreSQL (256 MB) | $6 |
+| Vercel static hosting | $0 |
+| **Total** | **~$20/month** |
+
+Nothing here has been created or charged: no Render or Vercel account is connected
+to this workspace, and spending requires your approval.

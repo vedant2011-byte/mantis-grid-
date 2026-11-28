@@ -1,0 +1,84 @@
+# Render Blueprint for Mantis Grid.
+#
+# Three resources: managed PostgreSQL, the Fastify API and the job worker.
+# The web frontend is deployed separately on Vercel (see docs/DEPLOYMENT.md)
+# and proxies /api/* to the API service so cookies stay first-party.
+#
+# Apply with: Render Dashboard -> New -> Blueprint -> select this repository.
+# Values marked `sync: false` are entered in the dashboard after the first
+# deploy (the Vercel URL is only known then).
+
+databases:
+  - name: mantis-db
+    databaseName: mantis
+    user: mantis
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+
+services:
+  # ---------------------------------------------------------------- API ----
+  - type: web
+    name: mantis-api
+    runtime: node
+    plan: starter
+    region: singapore
+    healthCheckPath: /api/health
+    # The client must be generated for PostgreSQL: the repository default is
+    # the SQLite schema used for local development.
+    buildCommand: npm ci --include=dev && npm run db:generate:pg
+    startCommand: node node_modules/tsx/dist/cli.mjs apps/api/src/server.ts
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mantis-db
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: DEV_EXPOSE_TOKENS
+        value: "false"
+      - key: BILLING_DEV_MODE
+        value: "false"
+      - key: LOG_LEVEL
+        value: info
+      # Set these three once the Vercel URL exists, then redeploy.
+      - key: APP_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: API_URL
+        sync: false
+
+  # ------------------------------------------------------------- worker ----
+  # Background workers are a paid Render service type; there is no free
+  # alternative that keeps a long-running process alive.
+  - type: worker
+    name: mantis-worker
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run db:generate:pg
+    startCommand: node node_modules/tsx/dist/cli.mjs apps/worker/src/index.ts
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: mantis-db
+          property: connectionString
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: LOG_LEVEL
+        value: info
+      - key: WORKER_CONCURRENCY
+        value: "2"
+      - key: WORKER_POLL_MS
+        value: "1500"
+
+# After the first deploy, run these once from the API service shell:
+#   node node_modules/prisma/build/index.js migrate deploy --schema packages/core/prisma/schema.postgres.prisma
+#   npx tsx packages/core/prisma/seed.ts
+#   npx tsx scripts/promote-admin.ts <your-email>
