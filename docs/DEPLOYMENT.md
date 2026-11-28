@@ -32,6 +32,33 @@ Optional integrations: `GEMINI_API_KEY`, `GOOGLE_MAPS_API_KEY`, `RESEND_API_KEY`
 
 The API refuses to start with `DEV_EXPOSE_TOKENS=true` in production and refuses simulated payments when `NODE_ENV=production`.
 
+### Settings verified against the source
+
+Each variable below was traced to the code that reads it, not copied from memory.
+
+| Variable | Read by | Effect if wrong |
+| --- | --- | --- |
+| `DATABASE_URL` | `packages/core/src/env.ts` → Prisma | Falls back to `file:./dev.db`, which does not exist on the host |
+| `NODE_ENV` | `env.ts`, `server.ts`, error handler | Without `production`: insecure cookies, verbose error messages, dev payment path |
+| `SESSION_SECRET` | `env.ts:42` | Production throws unless set and free of `dev-only` |
+| `DEV_EXPOSE_TOKENS` | `env.ts:45` | Production throws if `true`; verification/reset links would leak into responses |
+| `COOKIE_SECURE` | `env.ts` → `http.ts:98`, `auth.ts` | Defaults to `true` in production; `false` breaks secure-cookie transport |
+| `BILLING_DEV_MODE` | `env.ts` | Defaults to `false` in production; `true` would enable simulated payments |
+| `APP_URL`, `WEB_ORIGIN`, `API_URL` | `http.ts:assertSameOrigin`, CORS registration | Every state-changing request from the web origin is rejected with 403 |
+| `PORT` | `env.ts:port` | Render injects it; the default is 8787 |
+| `LOG_LEVEL` | Fastify logger | Pino level only, no security effect |
+| `WORKER_CONCURRENCY`, `WORKER_POLL_MS` | `apps/worker/src/index.ts` | Worker throughput and idle poll interval |
+| Provider keys | `env.ts` → `providerHealth()` | Absent keys report `NOT_CONFIGURED`, never a fake success |
+
+Two runtime facts that the platform must satisfy:
+
+- The API binds `HOST=0.0.0.0` when `NODE_ENV=production` (`apps/api/src/server.ts`), which is what a container platform needs.
+- The session cookie is `httpOnly`, `SameSite=Lax`, host-only and `Secure` in production (`apps/api/src/http.ts`). Through the Vercel rewrite the browser sees it on the web origin, so it stays first-party; a cross-site API origin would have the cookie dropped.
+
+`render.yaml` generates `SESSION_SECRET` separately for the API and the worker.
+Only the API issues sessions, so the worker's copy is unused; keep the API value
+stable across deploys or every session is invalidated.
+
 ## Switching SQLite → PostgreSQL
 
 The schema is written for portability: no database enums, no arrays, JSON stored in `String` columns and parsed in `packages/core/src/db.ts`. Prisma allows one literal `provider` per schema file, so the PostgreSQL schema is **generated**, never hand-edited:
@@ -125,10 +152,15 @@ that does not exist.
 After the first deploy, run these once in the API service shell:
 
 ```bash
-node node_modules/prisma/build/index.js migrate deploy --schema packages/core/prisma/schema.postgres.prisma
-npx tsx packages/core/prisma/seed.ts          # 4 plans + feature flags, no customer data
-npx tsx scripts/promote-admin.ts you@example.com
+npm run db:deploy:pg       # prepare-postgres.mjs, then prisma migrate deploy
+npm run db:seed            # 4 plans + feature flags, no customer data
+npx tsx scripts/promote-admin.ts you@example.com   # the account must already be registered
 ```
+
+`db:deploy:pg` regenerates `schema.postgres.prisma` from the canonical SQLite
+schema before migrating, so the deployed schema cannot drift from
+`schema.prisma`. `scripts/promote-admin.ts` uses `prisma.user.update`, so it fails
+if the address has not signed up yet: register first, then promote.
 
 Then verify:
 
@@ -168,10 +200,18 @@ would also be blocked as third-party. Add the proxy rewrite in
 ```json
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://mantis-api.onrender.com/api/:path*" }
+    { "source": "/api/:path*", "destination": "https://mantis-api.onrender.com/api/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
 ```
+
+The second rewrite is the SPA fallback: the client uses `BrowserRouter`, so a deep
+link such as `/pipeline` has no file on disk. Static assets are still served
+first, and the `/api` rule is listed above it, so API traffic never falls through
+to `index.html`. Replace `mantis-api.onrender.com` with the hostname Render prints
+for the API service — Render appends a suffix when the name is taken, so read the
+value from the dashboard rather than assuming it.
 
 Because the rewrite is transparent to the browser, the session cookie stays
 first-party and `WEB_ORIGIN`/`APP_URL` must be the Vercel production URL. Then:

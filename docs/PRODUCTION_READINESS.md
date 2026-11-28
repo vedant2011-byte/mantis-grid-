@@ -3,10 +3,12 @@
 Assessment of the application as it exists on 28 November 2026, after the final
 execution pass recorded in `docs/TASK_LEDGER.md`.
 
-**It has not been deployed.** No hosting account, domain or database credential
-was provided, and no hosting provider with a Node process and a background worker
-is authorised from this environment. Everything below is what is verified on this
-machine, on a real PostgreSQL server, and what remains before serving customers.
+**It has not been deployed.** The source is published to
+`https://github.com/vedant2011-byte/mantis-grid-.git` (`master`, 3 commits), but no
+hosting account, domain or database credential was provided, and no hosting
+provider with a Node process and a background worker is authorised from this
+environment. Everything below is what is verified on this machine, on a real
+PostgreSQL server, and what remains before serving customers.
 
 ## Verified in this environment
 

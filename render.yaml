@@ -79,6 +79,10 @@ services:
         value: "1500"
 
 # After the first deploy, run these once from the API service shell:
-#   node node_modules/prisma/build/index.js migrate deploy --schema packages/core/prisma/schema.postgres.prisma
-#   npx tsx packages/core/prisma/seed.ts
+#   npm run db:deploy:pg
+#   npm run db:seed
 #   npx tsx scripts/promote-admin.ts <your-email>
+#
+# `npm run db:deploy:pg` regenerates schema.postgres.prisma before migrating, so
+# the deployed schema always matches schema.prisma. promote-admin requires the
+# account to have registered already.

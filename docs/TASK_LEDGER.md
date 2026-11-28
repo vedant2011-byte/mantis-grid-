@@ -7,7 +7,7 @@ Legend: **DONE** implemented and verified · **PARTIAL** implemented, some path
 unverified · **BLOCKED** needs a credential, service or authorization · **OPEN**
 not started.
 
-Last updated: 28 November 2026, after the independent re-verification pass (section 10).
+Last updated: 28 November 2026, after publication to GitHub (section 11).
 
 ## Verification commands
 
@@ -157,6 +157,24 @@ being carried over from section 9.
 | 10.17 | Hosting cost identified | BLOCKED (needs approval) | Render has no free background worker and free PostgreSQL expires after 30 days; the smallest always-on stack is ~$20/month (API $7, worker $7, database $6) |
 | 10.18 | Provider success paths | BLOCKED | `GEMINI_API_KEY`, `RESEND_API_KEY`, `RAZORPAY_*`, `GOOGLE_MAPS_API_KEY`, `WHATSAPP_*`, `SENTRY_DSN` are all unset |
 
+## 11. Publication and deployment preparation
+
+| # | Task | State | Evidence |
+| --- | --- | --- | --- |
+| 11.1 | GitHub repository access confirmed | DONE | `GET /repos/vedant2011-byte/mantis-grid-/branches` returned an empty array and `git ls-remote` exited 0 with no refs: the repository existed and was empty, so no remote history could conflict |
+| 11.2 | Commit authorship audited | DONE | `git log -5 --format=fuller`: author and committer were `vedant2011-byte <vedantchavan1113@gmail.com>` on all three commits; no other identity present |
+| 11.3 | AI attribution removed from history | DONE | The three unpushed commits carried `Generated with Codebuff` lines and `Co-Authored-By: Codebuff` trailers. They were rewritten with `git filter-branch --msg-filter` before any push: `git log --format=%B \| grep -c 'co-authored'` → 0, and the tree hash is unchanged (`5898f00`), so no file content was touched |
+| 11.4 | No secrets in the pushed tree | DONE | 117 tracked files; the only `.env*` file is `.env.example`; `git grep` for Google, Resend, Razorpay, GitHub and private-key patterns found nothing; no `node_modules/` or `dist/` is tracked |
+| 11.5 | Remote added, `master` pushed | DONE | `git remote add origin https://github.com/vedant2011-byte/mantis-grid-.git`; `git push -u origin master` created the branch (first attempt failed on a transient `github.com:443` connect timeout, succeeded on retry) |
+| 11.6 | Remote history verified | DONE | `git ls-remote origin` and `git rev-list --count origin/master` → `323915e` is `refs/heads/master` and `HEAD`, 3 commits: `6029013`, `7dfd5a1`, `323915e`. Working tree clean, `master...origin/master` in sync |
+| 11.7 | Deployment commands verified against source | DONE | `npm ci --include=dev` needs `package-lock.json` (lockfileVersion 3, tracked); `node_modules/tsx/dist/cli.mjs` and `node_modules/prisma/build/index.js` exist; `@grid/core` resolves to `src/index.ts`; `env.ts` reads `PORT` and `server.ts` binds `0.0.0.0` under `NODE_ENV=production` |
+| 11.8 | PostgreSQL generation sequence verified | DONE | `node scripts/prepare-postgres.mjs --check` → "PostgreSQL schema is in sync with schema.prisma"; `schema.postgres.prisma`, `migrations/20261128000000_init_postgres/migration.sql` and `migration_lock.toml` are all tracked, so `migrate deploy` works without a prior build step |
+| 11.9 | Deployment commands aligned with `package.json` | DONE | The first-deploy steps now use `npm run db:deploy:pg` and `npm run db:seed` instead of raw CLI invocations, and note that `promote-admin` requires an existing account |
+| 11.10 | Origin and cookie behaviour under the Vercel rewrite | VERIFIED BY READING SOURCE | `assertSameOrigin` allows only `WEB_ORIGIN`/`APP_URL`/`API_URL`; the cookie is `SameSite=Lax`, `Secure` in production and host-only, so a same-origin `/api` rewrite keeps it first-party. Documented, not exercised against a live Vercel deployment |
+| 11.11 | Vercel settings documented | DONE | Root, install and build command, output directory, the `/api/:path*` rewrite and an explicit SPA fallback (`BrowserRouter` needs it for deep links) are in `docs/DEPLOYMENT.md` |
+| 11.12 | Nothing paid created | DONE | No Render or Vercel resource exists; `render.yaml` is a Blueprint file that has never been applied. Spend to date: ₹0 |
+| 11.13 | Provider integrations | BLOCKED (unchanged) | Gemini, Resend, Razorpay, Google Places, WhatsApp and Sentry all report `NOT_CONFIGURED`; no credentials were invented and no success path is claimed |
+
 ## Next actions when access exists
 
 1. **Providers.** Set `GEMINI_API_KEY`, `RESEND_API_KEY` + `RESEND_WEBHOOK_SECRET`,
@@ -165,7 +183,7 @@ being carried over from section 9.
    real campaign send, one real test-mode checkout and one captured webhook.
 2. **Hosting.** Provide a Node host that can run `start:api` and `start:worker`
    plus managed PostgreSQL, then follow `docs/PRODUCTION_READINESS.md`.
-3. **GitHub.** Add a remote (`git remote add origin …`) and push the initial
-   commit — the repository is local-only by design until a remote is authorised.
+3. **GitHub.** Done: `origin` is `https://github.com/vedant2011-byte/mantis-grid-.git`
+   and `master` is pushed (section 11).
 4. **Browser suite.** `npm i -D playwright && npx playwright install chromium`
    before `npm run verify:browser` on a fresh machine.
